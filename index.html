@@ -1,0 +1,134 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Polyhedral Unfolding Visualizer</title>
+  <meta name="description" content="Interactive nets of polyhedra: BFS, DFS and steepest-edge unfoldings with fold animation, overlap detection and SVG export.">
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <header class="topbar">
+    <h1>Polyhedral Unfolding Visualizer</h1>
+    <span class="subtitle">Nets via cut-trees and keep-trees</span>
+    <button id="toggle-help" class="ghost" type="button">Help</button>
+  </header>
+
+  <div class="layout">
+    <aside class="panel" id="controls">
+      <section>
+        <h2>Polyhedron</h2>
+        <select id="solid" aria-label="Polyhedron"></select>
+        <div class="row file-row">
+          <label class="file-btn">Upload OBJ…<input type="file" id="obj-file" accept=".obj,text/plain"></label>
+          <label class="check"><input type="checkbox" id="obj-merge" checked> merge coplanar faces</label>
+        </div>
+        <div id="solid-info" class="info"></div>
+      </section>
+
+      <section>
+        <h2>Unfolding method</h2>
+        <select id="method" aria-label="Unfolding method"></select>
+        <label class="field">Root face (stays fixed)
+          <span class="row"><input type="number" id="root" min="0" value="0"><span class="hint">or click a face</span></span>
+        </label>
+        <div id="dir-controls" class="sub">
+          <div class="label">Direction c</div>
+          <div class="row vec">
+            <input type="number" id="dir-x" step="0.1" aria-label="x">
+            <input type="number" id="dir-y" step="0.1" aria-label="y">
+            <input type="number" id="dir-z" step="0.1" aria-label="z">
+          </div>
+          <div class="row">
+            <button id="dir-random" type="button">Random direction</button>
+            <label class="check"><input type="checkbox" id="dir-show" checked> show arrow</label>
+          </div>
+        </div>
+        <div id="seed-controls" class="sub">
+          <label class="field">Seed
+            <span class="row"><input type="number" id="seed" value="1" min="1"><button id="seed-random" type="button">Reseed</button></span>
+          </label>
+        </div>
+        <div id="tree-info" class="info"></div>
+      </section>
+
+      <section>
+        <h2>Animation</h2>
+        <select id="schedule" aria-label="Fold order"></select>
+        <label class="field">Speed <input type="range" id="speed" min="0.25" max="4" step="0.25" value="1"></label>
+      </section>
+
+      <section>
+        <h2>Display</h2>
+        <label class="field">Face colours
+          <select id="colors">
+            <option value="type">By polygon type</option>
+            <option value="depth">By keep-tree depth</option>
+            <option value="uniform">Single colour</option>
+          </select>
+        </label>
+        <label class="check"><input type="checkbox" id="show-cut" checked> highlight cut-tree (red) in 3D</label>
+        <label class="check"><input type="checkbox" id="show-keep"> show keep-tree (dual) in 3D</label>
+        <label class="check"><input type="checkbox" id="show-overlap" checked> highlight overlapping faces</label>
+        <label class="check"><input type="checkbox" id="show-labels"> face numbers in 2D</label>
+      </section>
+
+      <section>
+        <h2>Export</h2>
+        <label class="field">SVG scale: mean edge =
+          <span class="row"><input type="number" id="mm" value="25" min="1" step="1"> mm</span>
+        </label>
+        <label class="check"><input type="checkbox" id="svg-fill" checked> coloured faces in SVG</label>
+        <label class="check"><input type="checkbox" id="svg-labels"> face numbers in SVG</label>
+        <div class="row">
+          <button id="export-svg" type="button" class="primary">Net as SVG</button>
+          <button id="export-png" type="button" class="primary">3D view as PNG</button>
+        </div>
+        <label class="check"><input type="checkbox" id="png-transparent"> transparent PNG background</label>
+      </section>
+    </aside>
+
+    <main class="views">
+      <div class="view" id="view3d-wrap">
+        <div class="view-title">3D unfolding <span class="hint">drag to rotate · right-drag to pan · wheel to zoom</span></div>
+        <div id="view3d" class="canvas-host"></div>
+        <div class="anim-bar">
+          <button id="btn-fold" type="button" title="Fold (start)" aria-label="Fold">⏮</button>
+          <button id="btn-play" type="button" title="Play / pause (space)" aria-label="Play">▶</button>
+          <button id="btn-flat" type="button" title="Flat net (end)" aria-label="Flat">⏭</button>
+          <input type="range" id="slider" min="0" max="1000" value="0" aria-label="Unfolding progress">
+          <span id="slider-val" class="mono">0%</span>
+          <button id="btn-fit" type="button" title="Fit view">Fit</button>
+        </div>
+      </div>
+      <div class="view" id="view2d-wrap">
+        <div class="view-title">2D net <span id="overlap-status" class="badge"></span></div>
+        <div id="view2d" class="canvas-host"></div>
+        <div class="anim-bar">
+          <span class="legend"><i class="lg-cut"></i> cut <i class="lg-hinge"></i> fold</span>
+          <span class="spacer"></span>
+          <button id="btn-fit2d" type="button">Fit</button>
+        </div>
+      </div>
+    </main>
+  </div>
+
+  <dialog id="help">
+    <h2>About</h2>
+    <p>A <b>net</b> of a polyhedron is obtained by cutting along a spanning tree of its vertices and edges (the <b>cut-tree</b>) and unfolding the surface flat.
+      Equivalently, the edges that are <i>not</i> cut form a spanning tree of the dual graph (the <b>keep-tree</b>); they are the folds (hinges).</p>
+    <ul>
+      <li><b>BFS / DFS</b>: keep-tree from a breadth- or depth-first search of the dual graph, starting at the root face.</li>
+      <li><b>Steepest edge</b>: for a direction <i>c</i>, every vertex except the highest cuts its edge of steepest ascent, i.e. the edge to neighbour <i>w</i> maximising c·(w−v)/|w−v|.</li>
+      <li><b>Random</b>: a uniformly random spanning tree of the dual graph (extra, for comparison).</li>
+    </ul>
+    <p>Overlaps count only when two faces share interior area; touching edges or vertices are fine. Methods follow W. Schlickenrieder, <i>Nets of Polyhedra</i>, TU Berlin, 1997.</p>
+    <p>Keys: <kbd>Space</kbd> play/pause.</p>
+    <form method="dialog"><button class="primary">Close</button></form>
+  </dialog>
+
+  <div id="error" class="error" hidden></div>
+  <!-- js/app.bundle.js = js/*.js + three.js bundled (tools/build.sh); a classic script so the page also works from file:// and offline -->
+  <script src="js/app.bundle.js"></script>
+</body>
+</html>
